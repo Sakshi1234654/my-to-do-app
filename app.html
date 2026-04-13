@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>My Todo App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <div class="top-bar">
+      <h1>My Tasks</h1>
+      <button onclick="logout()">Logout</button>
+    </div>
+
+    <div class="progress-wrap">
+      <p id="progress-text">0% done this month</p>
+      <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+    </div>
+
+    <div class="add-form">
+      <input type="text" id="task-input" placeholder="New task..." />
+      <select id="cat-select">
+        <option value="personal">Personal</option>
+        <option value="work">Work</option>
+        <option value="health">Health</option>
+        <option value="study">Study</option>
+      </select>
+      <input type="date" id="due-date" />
+      <button onclick="addTask()">+ Add</button>
+    </div>
+
+    <div id="task-list"></div>
+  </div>
+
+  <script>
+    const user = sessionStorage.getItem('loggedIn');
+    if (!user) window.location.href = 'index.html';
+
+    function key() { return 'tasks_' + user; }
+    function load() { return JSON.parse(localStorage.getItem(key()) || '[]'); }
+    function save(tasks) { localStorage.setItem(key(), JSON.stringify(tasks)); }
+
+    function logout() { sessionStorage.removeItem('loggedIn'); window.location.href = 'index.html'; }
+
+    let timers = {};
+
+    function addTask() {
+      const title = document.getElementById('task-input').value.trim();
+      if (!title) return;
+      const tasks = load();
+      tasks.push({
+        id: Date.now(),
+        title,
+        cat: document.getElementById('cat-select').value,
+        due: document.getElementById('due-date').value,
+        done: false,
+        focusSeconds: 0,
+        manualMinutes: 0,
+        month: new Date().getMonth()
+      });
+      save(tasks);
+      document.getElementById('task-input').value = '';
+      render();
+    }
+
+    function toggleDone(id) {
+      const tasks = load();
+      const t = tasks.find(x => x.id === id);
+      if (t) t.done = !t.done;
+      save(tasks); render();
+    }
+
+    function deleteTask(id) {
+      save(load().filter(x => x.id !== id)); render();
+    }
+
+    function startTimer(id) {
+      if (timers[id]) return;
+      timers[id] = setInterval(() => {
+        const tasks = load();
+        const t = tasks.find(x => x.id === id);
+        if (t) { t.focusSeconds = (t.focusSeconds || 0) + 1; save(tasks); }
+        render();
+      }, 1000);
+      render();
+    }
+
+    function stopTimer(id) {
+      clearInterval(timers[id]);
+      delete timers[id];
+      render();
+    }
+
+    function addManual(id) {
+      const val = parseFloat(document.getElementById('manual_' + id).value);
+      if (isNaN(val) || val <= 0) return;
+      const tasks = load();
+      const t = tasks.find(x => x.id === id);
+      if (t) t.manualMinutes = (t.manualMinutes || 0) + val * 60;
+      save(tasks); render();
+    }
+
+    function totalMinutes(t) {
+      return Math.round(((t.focusSeconds || 0) / 60) + (t.manualMinutes || 0));
+    }
+
+    function formatTime(secs) {
+      const h = Math.floor(secs / 3600);
+      const m = Math.floor((secs % 3600) / 60);
+      const s = secs % 60;
+      return `${h}h ${m}m ${s}s`;
+    }
+
+    function render() {
+      const tasks = load();
+      const done = tasks.filter(t => t.done).length;
+      const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+      document.getElementById('progress-text').textContent = `${pct}% done — ${done}/${tasks.length} tasks`;
+      document.getElementById('bar-fill').style.width = pct + '%';
+
+      const CATS = { personal: '🟣 Personal', work: '🔵 Work', health: '🟢 Health', study: '🟡 Study' };
+      document.getElementById('task-list').innerHTML = tasks.map(t => `
+        <div class="task-card ${t.done ? 'done' : ''}">
+          <div class="task-top">
+            <input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleDone(${t.id})" />
+            <span class="task-title">${t.title}</span>
+            <span class="cat-badge">${CATS[t.cat] || t.cat}</span>
+            ${t.due ? `<span class="due">Due: ${t.due}</span>` : ''}
+            <button class="del" onclick="deleteTask(${t.id})">×</button>
+          </div>
+          <div class="focus-row">
+            <span>Focus: ${formatTime(t.focusSeconds || 0)} + ${Math.round((t.manualMinutes||0)/60*10)/10}h manual = <b>${Math.round(totalMinutes(t)/60*10)/10}h total this month</b></span>
+          </div>
+          <div class="timer-row">
+            ${timers[t.id]
+              ? `<button onclick="stopTimer(${t.id})">⏹ Stop</button>`
+              : `<button onclick="startTimer(${t.id})">▶ Start Timer</button>`}
+            <input type="number" id="manual_${t.id}" placeholder="Hours" min="0" step="0.5" style="width:80px" />
+            <button onclick="addManual(${t.id})">+ Add Hours</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    render();
+  </script>
+</body>
+</html>
